@@ -55,3 +55,18 @@ fn nested_active_foreign_import_is_denied_but_unrelated_comments_remain_inert() 
     assert!(stderr.contains("forbidden Java interop"), "{stderr}");
     assert!(stderr.contains("negative.ores:2"), "{stderr}");
 }
+
+#[test]
+fn atto_and_legacy_sources_are_checked_together() {
+    let f = fixture();
+    for name in ["current.atto", "legacy.ores", "ignored.txt"] {
+        fs::write(f.path().join("tests").join(name), "\tif ready then return 7 fi\n").unwrap();
+    }
+    let result = check(f.path());
+    assert!(!result.status.success());
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    for name in ["current.atto", "legacy.ores"] {
+        assert!(stderr.contains(&format!("{name}:1: tab indentation")), "{stderr}");
+    }
+    assert!(!stderr.contains("ignored.txt"), "{stderr}");
+}

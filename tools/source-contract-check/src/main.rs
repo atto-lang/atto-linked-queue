@@ -46,7 +46,7 @@ fn validate_root(root: &Path) -> Result<Vec<String>, String> {
         .map(|entry| entry.into_path())
         .filter(|path| {
             path.extension()
-                .is_some_and(|extension| extension == "ores")
+                .is_some_and(|extension| extension == "atto" || extension == "ores")
         })
         .collect::<Vec<_>>();
     files.sort();
