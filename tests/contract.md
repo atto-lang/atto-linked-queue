@@ -60,3 +60,13 @@ The four backing arrays remain `let mut`: two-phase `initialize()` rebinds them 
 The read-only observer receiver check was corrected after a failing adversarial test exposed that an anchored method-name regex could still match `pub contains(mut self)`. The negative lookahead now rejects that signature. `validate()` additionally checks that vacated slots retain no payload values. These Oreslang fixture changes have passed Java source compilation and runtime tests on the exact-source runner; LLVM is still untested.
 
 Exact-source Python validation (not Oreslang execution) passed in [funded CI #38312417357](https://github.com/agent-pontifex/agent-pontifex-daemon/actions/runs/38312417357): six adversarial unit tests and the full static checker. All 14 mirrored source/test Git blob SHAs were identical to the checked queue PR tree, except that the corrected checker was mirrored from its subsequent commit `af27743ab696cd0e957739c24ac04e2bb47ae69c` and verified separately byte-for-byte.
+
+## Source style and historical fixtures
+
+New sources use `.atto` and must pass all style checks. Two historical tests
+retain their exact source bytes. The source checker validates both their
+SHA-256 digests and the ordered line numbers and kinds of the known conditional
+diagnostics. It expects five such diagnostics in `edge_cases.ores` and
+nineteen in `test_std_harness_regressions.ores`. A change to the file or
+its expected findings fails the check. All other checks apply to both files.
+No other path inherits this baseline.
