@@ -1,4 +1,5 @@
 use regex::Regex;
+use sha2::{Digest, Sha256};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -28,6 +29,58 @@ const READERS: [&str; 8] = [
     "validate",
 ];
 
+// These two immutable historical cases are diagnostic fixtures. Check their
+// exact content and complete conditional-style diagnostics together. Never
+// grant the same treatment to a new path, a changed byte or another rule.
+fn check_conditional_findings(
+    relative: &Path,
+    source: &str,
+    findings: &[(usize, &str)],
+    errors: &mut Vec<String>,
+) {
+    let pinned = if relative == Path::new("tests/edge_cases.ores") {
+        Some((
+            "415a234f0a4955049a2e659e6dd8f342f7edc9e4480452f630fe010ad94d6fd2",
+            &[][..],
+            &[114, 115, 116, 118, 119][..],
+        ))
+    } else if relative == Path::new("tests/test_std_harness_regressions.ores") {
+        Some((
+            "eecee276d6ae2ec3cb3896754814bb82887e71b63ceb4482c7f16f4b72e279f2",
+            &[6, 7, 13, 19, 20, 26, 27, 34, 49, 53][..],
+            &[6, 7, 13, 19, 20, 26, 27, 34, 53][..],
+        ))
+    } else {
+        None
+    };
+
+    if let Some((digest, separators, compact)) = pinned {
+        let mut expected = Vec::new();
+        for &line in separators {
+            expected.push((line, "legacy conditional separator"));
+        }
+        for &line in compact {
+            expected.push((line, "compact conditional body"));
+        }
+        expected.sort_by_key(|issue| issue.0);
+        if format!("{:x}", Sha256::digest(source.as_bytes())) == digest && findings == expected {
+            eprintln!(
+                "{}: verified {} pinned conditional diagnostics",
+                relative.display(),
+                findings.len()
+            );
+            return;
+        }
+        errors.push(format!(
+            "{}: pinned fixture or diagnostic set changed",
+            relative.display()
+        ));
+    }
+    for (line, message) in findings {
+        errors.push(format!("{}:{line}: {message}", relative.display()));
+    }
+}
+
 fn validate_root(root: &Path) -> Result<Vec<String>, String> {
     let legacy_conditional =
         Regex::new(r";\s*(then|do)(?:\s|$)").map_err(|error| error.to_string())?;
@@ -46,7 +99,7 @@ fn validate_root(root: &Path) -> Result<Vec<String>, String> {
         .map(|entry| entry.into_path())
         .filter(|path| {
             path.extension()
-                .is_some_and(|extension| extension == "ores")
+                .is_some_and(|extension| extension == "atto" || extension == "ores")
         })
         .collect::<Vec<_>>();
     files.sort();
@@ -62,6 +115,7 @@ fn validate_root(root: &Path) -> Result<Vec<String>, String> {
             errors.push(format!("{}: missing final newline", relative.display()));
         }
 
+        let mut conditional_findings = Vec::new();
         for (index, line) in text.lines().enumerate() {
             let line_no = index + 1;
             let stripped = line.trim_start();
@@ -76,16 +130,10 @@ fn validate_root(root: &Path) -> Result<Vec<String>, String> {
 
             if stripped.starts_with("if ") || stripped.starts_with("elif ") {
                 if legacy_conditional.is_match(stripped) {
-                    errors.push(format!(
-                        "{}:{line_no}: legacy conditional separator",
-                        relative.display()
-                    ));
+                    conditional_findings.push((line_no, "legacy conditional separator"));
                 }
                 if compact_conditional.is_match(stripped) {
-                    errors.push(format!(
-                        "{}:{line_no}: compact conditional body",
-                        relative.display()
-                    ));
+                    conditional_findings.push((line_no, "compact conditional body"));
                 }
             }
 
@@ -96,6 +144,8 @@ fn validate_root(root: &Path) -> Result<Vec<String>, String> {
                 ));
             }
         }
+
+        check_conditional_findings(relative, &text, &conditional_findings, &mut errors);
 
         if relative
             .components()
@@ -200,7 +250,7 @@ fn main() {
     });
     match validate_root(&root) {
         Ok(errors) if errors.is_empty() => {
-            println!("Source contract: static style, receiver and interop checks passed.");
+            println!("Source contract: static style (including historical diagnostics), receiver and interop checks passed.");
             println!("NOT a compilation, runtime, borrow-checker or concurrency test.");
         }
         Ok(errors) => {
@@ -220,6 +270,42 @@ fn main() {
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    #[test]
+    fn legacy_style_is_bound_to_exact_content_path_and_findings() {
+        let fixture = Fixture::new();
+        let tests = fixture.root().join("tests");
+        fs::create_dir(&tests).unwrap();
+        for name in ["edge_cases.ores", "test_std_harness_regressions.ores"] {
+            let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../tests")
+                .join(name);
+            fs::copy(source, tests.join(name)).unwrap();
+        }
+        assert!(validate_root(fixture.root()).unwrap().is_empty());
+        let original = fs::read_to_string(tests.join("edge_cases.ores")).unwrap();
+        let mut errors = Vec::new();
+        check_conditional_findings(
+            Path::new("tests/edge_cases.ores"),
+            &original,
+            &[],
+            &mut errors,
+        );
+        assert_eq!(errors.len(), 1);
+        fs::write(tests.join("edge_cases.atto"), &original).unwrap();
+        fs::write(
+            tests.join("edge_cases.ores"),
+            format!("{original}// changed\n"),
+        )
+        .unwrap();
+        let errors = validate_root(fixture.root()).unwrap();
+        assert!(errors
+            .iter()
+            .any(|e| e.contains("edge_cases.ores: pinned fixture")));
+        assert!(errors
+            .iter()
+            .any(|e| e.contains("edge_cases.atto:114: compact conditional")));
+    }
 
     struct Fixture {
         temp: TempDir,
