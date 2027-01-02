@@ -21,9 +21,9 @@ pub routine main() -> int {
     if c.most_recent_key().unwrap() != key then
       return 5;
     fi
-    key = key + 1;
+    set key <- key + 1;
     if key == 16 then
-      key = 0;
+      set key <- 0;
     fi
   done
   if c.size() != 4 || !c.validate() then
